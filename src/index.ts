@@ -708,6 +708,41 @@ server.tool("rs_save_station", "Save the active station to disk", {},
   async () => { try { return ok(await bridge("/station/save", "POST")); } catch (e: any) { return err(e); } }
 );
 
+// ── Controller backup and restore (virtual controllers of the station, PC SDK) ──
+
+server.tool("rs_backup_controller", "Create a backup of a virtual controller of the station (RAPID program, configuration, HOME, as RobotStudio's Create Backup) in a PC folder. Default folder: <project>\\Backups\\<controller>_<date>, where <project> is the station's project folder. Does not change the controller; RAPID may keep running. Returns the folder, its size and the duration.",
+  {
+    path: z.string().optional().describe("PC folder to create for the backup (must not exist). Absent: <project>\\Backups\\<name>"),
+    name: z.string().optional().describe("Folder name under <project>\\Backups when path is absent (default <controller>_<yyyy-MM-dd_HHmmss>)"),
+  },
+  async (args) => { try {
+    return ok(await bridge("/controller/backup", "POST", args, 280000));
+  } catch (e: any) { return err(e); } }
+);
+
+server.tool("rs_restore_controller", "RESTORES A BACKUP ON A VIRTUAL CONTROLLER OF THE STATION: replaces its RAPID program and/or configuration with the backup's and RESTARTS the controller. Ask the user before calling it. checkOnly: true only checks the backup against the controller (system id, template...) and changes nothing; the answer says restorable true/false. Refused without confirm: true, while RAPID runs, during a backup, or when the backup does not match the controller (unless ignoreMismatches names the mismatches). The backup folder is not modified.",
+  {
+    path: z.string().describe("Backup folder on the PC (as created by rs_backup_controller or RobotStudio's Create Backup)"),
+    include: z.enum(["all", "configuration", "modules"]).optional().describe("What to restore: all (default), configuration only, or RAPID modules only"),
+    ignoreMismatches: z.array(z.enum(["SystemId", "TemplateId", "TamperedId", "UasId", "PassphraseId", "All"])).optional()
+      .describe("Mismatches between backup and controller to accept (default none: a backup from another system is refused)"),
+    checkOnly: z.boolean().optional().describe("true: only check the backup against the controller, restore nothing"),
+    confirm: z.boolean().optional().describe("Must be true to restore (the controller restarts)"),
+  },
+  async (args) => { try {
+    const r: any = await bridge("/controller/restore", "POST", args, 120000);
+    // Make the verdict of a check explicit: only Success (or Mismatch with every mismatch ignored) restores
+    if (r?.check) {
+      const res = r.check.result, blocking = r.check.blockingMismatches ?? [];
+      r.restorable = (res === "Success" || res === "Mismatch") && blocking.length === 0;
+      if (!r.restorable) r.note = res !== "Success" && res !== "Mismatch"
+        ? `The controller refuses this backup (${res}${r.check.data ? ": " + r.check.data.trim() : ""}): it is incomplete or does not fit this controller.`
+        : `Mismatches not accepted: ${blocking.join(", ")} (see ignoreMismatches).`;
+    }
+    return ok(r);
+  } catch (e: any) { return err(e); } }
+);
+
 // ── RAPID via SDK ────────────────────────────────────────────
 
 server.tool("rs_get_tasks", "List RAPID tasks with module counts (SDK)", {},

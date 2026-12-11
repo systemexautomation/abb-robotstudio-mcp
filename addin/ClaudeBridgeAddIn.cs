@@ -261,6 +261,14 @@ namespace ClaudeBridge
 
                     // Route to handler on UI thread
                     object result;
+                    if (IsBackgroundRoute(path))
+                    {
+                        // Long controller operations (backup, restore): off the UI thread
+                        try { result = RouteBackground(path, method, body, query); }
+                        catch (Exception ex) { result = new { error = ex.Message }; statusCode = 500; }
+                        SendResponse(client, statusCode, result, origin);
+                        return;
+                    }
                     try
                     {
                         // Geometry analysis of large imported parts can take minutes
