@@ -705,6 +705,18 @@ server.tool("rs_create_config_signals",
   } catch (e: any) { return err(e); } }
 );
 
+server.tool("rs_load_config",
+  "MODIFIES THE CONTROLLER CONFIGURATION. Load a configuration file (.cfg: EIO, MOC, SYS, PROC...) from the PC into the virtual controller, as RobotStudio's Load Parameters. The domain comes from the file's header. Ask the user which mode to use: there is no default. The controller must then be restarted (warm start) for the parameters to apply; this tool never restarts it.",
+  {
+    path: z.string().describe("Configuration file on the PC (.cfg)"),
+    mode: z.enum(["add", "replace", "resetAndAdd"]).describe(
+      "add: add the file's parameters, keep existing instances on duplicates; replace: add them and replace duplicates; resetAndAdd: delete the domain's existing parameters first"),
+  },
+  async (args) => { try {
+    return ok(await bridge("/controller/config/load", "POST", args, 60000));
+  } catch (e: any) { return err(e); } }
+);
+
 server.tool("rs_save_station", "Save the active station to disk", {},
   async () => { try { return ok(await bridge("/station/save", "POST")); } catch (e: any) { return err(e); } }
 );

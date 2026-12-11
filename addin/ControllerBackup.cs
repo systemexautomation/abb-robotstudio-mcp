@@ -61,10 +61,11 @@ namespace ClaudeBridge
         }
 
         private static bool IsBackgroundRoute(string path) =>
-            path == "/controller/backup" || path == "/controller/restore";
+            path == "/controller/backup" || path == "/controller/restore" || path == "/ui/dialogs";
 
         private object RouteBackground(string path, string method, string body, System.Collections.Specialized.NameValueCollection query)
         {
+            if (path == "/ui/dialogs") return new { dialogs = OpenDialogs() };   // read-only, answers while the UI thread is blocked
             if (method != "POST") throw new Exception("POST required");
             var data = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
             var target = ResolveBackupTarget(RequestedController(query, body));
@@ -101,14 +102,7 @@ namespace ClaudeBridge
 
         private static Controller ConnectBackupTarget(BackupTarget t)
         {
-            var scanner = new NetworkScanner();
-            scanner.Scan();
-            ControllerInfo info = null;
-            try { info = scanner.Find(new Guid(t.SystemId)); } catch { }
-            if (info == null)
-                info = scanner.GetControllers().FirstOrDefault(c => c.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase));
-            if (info == null)
-                throw new Exception("Controller '" + t.Name + "' not found on the network scan. Is the virtual controller started?");
+            var info = FindControllerInfoBySystemId(t.Name, t.SystemId);
             var controller = Controller.Connect(info, ConnectionType.Standalone, false);
             controller.Logon(UserInfo.DefaultUser);
             return controller;
@@ -318,12 +312,13 @@ namespace ClaudeBridge
             }
         }
 
-        // Write access for a restore: mastership on RobotWare 6 / 7; RobotWare 8 has no mastership
-        // ("Functionality currently not enabled") and wants a registered control station holding write access.
-        private static void WithWriteAccess(Controller controller, Action action)
+        // Write access: mastership on RobotWare 6 / 7 (the whole controller, or the resource requestMastership
+        // asks for, e.g. the configuration); RobotWare 8 has no mastership ("Functionality currently not enabled")
+        // and wants a registered control station holding write access. Returns the route used.
+        private static string WithWriteAccess(Controller controller, Action action, Func<Mastership> requestMastership = null)
         {
             Mastership mastership = null;
-            try { mastership = Mastership.Request(controller); }
+            try { mastership = requestMastership != null ? requestMastership() : Mastership.Request(controller); }
             catch (Exception ex) when (ex.Message.Contains("not enabled") || ex.Message.Contains("C0048409"))
             {
                 var cs = controller.ControlStation;
@@ -335,9 +330,10 @@ namespace ClaudeBridge
                 cs.RequestWriteAccess();
                 try { action(); }
                 finally { try { cs.ReleaseWriteAccess(); } catch { } }
-                return;
+                return "control station write access";
             }
             using (mastership) action();
+            return "mastership";
         }
 
         private static RestoreIncludes ParseRestoreIncludes(string s)
