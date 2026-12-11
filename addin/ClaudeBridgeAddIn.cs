@@ -96,11 +96,16 @@ namespace ClaudeBridge
             T result = default;
             Exception error = null;
             var done = new ManualResetEventSlim(false);
+            // 0 = waiting, 1 = started on the UI thread, 2 = abandoned by the caller (timeout)
+            int state = 0;
 
             lock (_uiQueue)
             {
                 _uiQueue.Enqueue(() =>
                 {
+                    // A request that timed out (a dialog blocked the UI thread) must not run later,
+                    // when the dialog is closed: the caller has already been told it failed.
+                    if (Interlocked.CompareExchange(ref state, 1, 0) != 0) { done.Set(); return; }
                     try { result = func(); }
                     catch (Exception ex) { error = ex; }
                     finally { done.Set(); }
@@ -108,7 +113,11 @@ namespace ClaudeBridge
             }
 
             if (!done.Wait(TimeSpan.FromSeconds(timeoutSeconds)))
-                throw new TimeoutException("UI thread did not respond within " + timeoutSeconds + " seconds");
+            {
+                if (Interlocked.CompareExchange(ref state, 2, 0) == 0)
+                    throw new TimeoutException(UiBlockedMessage(timeoutSeconds) + " The request was cancelled: it will not run later.");
+                done.Wait();   // already started: let it finish rather than leave it half done
+            }
 
             if (error != null)
                 throw new Exception(error.Message, error);
@@ -273,6 +282,10 @@ namespace ClaudeBridge
                     {
                         // Geometry analysis of large imported parts can take minutes
                         int uiTimeout = path == "/station/object/parts" ? 300 : path == "/robot/reach" ? 120 : 30;
+                        // The MCP server gives up after its own timeout (_timeout, ms): give up a little before,
+                        // so the request is cancelled here and cannot run later, once a blocking dialog is closed.
+                        if (int.TryParse(query["_timeout"], out var clientMs) && clientMs > 0)
+                            uiTimeout = Math.Max(3, Math.Min(uiTimeout, clientMs / 1000 - 2));
                         result = RunOnUIThread(() =>
                         {
                             // Requests run one at a time on the UI thread: the target controller
@@ -471,6 +484,7 @@ namespace ClaudeBridge
                 case "/controller/status":    return GetControllerStatus();
                 case "/controller/config/signals":
                     return method == "GET" ? ListConfigSignals(query) : CreateConfigSignals(body);
+                case "/controller/config/load": return LoadConfigFile(body);
 
                 // ── Simulation ────────────────────────────────
                 case "/simulation/start":     return StartSimulation();
@@ -580,29 +594,24 @@ namespace ClaudeBridge
         private ControllerInfo FindControllerInfo()
         {
             var rsCtrl = GetController();
+            return FindControllerInfoBySystemId(rsCtrl.Name, rsCtrl.SystemId);
+        }
+
+        // The network scan sees every virtual controller on the PC, those of other RobotStudio
+        // instances included. Match only on the system id of this station's controller: a match by
+        // name could connect to a same-named controller of another station (a copy of the station).
+        private static ControllerInfo FindControllerInfoBySystemId(string name, string systemId)
+        {
+            if (!Guid.TryParse(systemId, out var sysId))
+                throw new Exception("Controller '" + name + "' has no valid system id in the station (" + systemId + ").");
             var scanner = new NetworkScanner();
             scanner.Scan();
-
-            ControllerInfo ctrlInfo = null;
-            try
-            {
-                var sysId = new Guid(rsCtrl.SystemId);
-                ctrlInfo = scanner.Find(sysId);
-            }
-            catch { }
-
-            if (ctrlInfo == null)
-            {
-                var allControllers = scanner.GetControllers();
-                ctrlInfo = allControllers.FirstOrDefault(c =>
-                    c.Name.Equals(rsCtrl.Name, StringComparison.OrdinalIgnoreCase));
-                if (ctrlInfo == null)
-                {
-                    var names = string.Join(", ", allControllers.Select(c => c.Name + " (" + c.SystemId + ")"));
-                    throw new Exception("Controller '" + rsCtrl.Name + "' not found. Available: [" + names + "]");
-                }
-            }
-            return ctrlInfo;
+            var info = scanner.Find(sysId);
+            if (info == null)
+                throw new Exception("Controller '" + name + "' (system id " + sysId + ") is not reachable: it is probably " +
+                    "starting or restarting (after a restore or a restart). Retry in a few seconds; " +
+                    "rs_controller_status shows its state.");
+            return info;
         }
 
         private RsTask FindTask(VirtualController ctrl, string taskName)

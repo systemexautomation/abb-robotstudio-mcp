@@ -31,6 +31,20 @@ export class BridgeError extends Error {
   }
 }
 
+// Asked when a request times out: the add-in lists RobotStudio's open dialogs without using the
+// UI thread (a dialog waiting for an answer blocks every tool). Claude never answers them.
+async function blockingDialogs(): Promise<string> {
+  try {
+    const res = await fetch(`${bridgeUrl()}/ui/dialogs`, { signal: AbortSignal.timeout(3000) });
+    const j = (await res.json()) as { dialogs?: string[] };
+    if (j.dialogs?.length)
+      return `A dialog is waiting for an answer in RobotStudio: ${j.dialogs.join(" | ")}. ` +
+        "Ask the user to answer it in RobotStudio (never answer it yourself), then retry. " +
+        "The add-in has cancelled the request: it will not run later.";
+  } catch { /* older add-in or no answer */ }
+  return "The RobotStudio UI thread may be busy (long operation or an open dialog).";
+}
+
 export async function bridge<T = any>(
   path: string,
   method: "GET" | "POST" = "GET",
@@ -51,9 +65,9 @@ export async function bridge<T = any>(
 
     try {
       const target = _controller.getStore();
-      const fullPath = target
-        ? path + (path.includes("?") ? "&" : "?") + "controller=" + encodeURIComponent(target)
-        : path;
+      // _timeout: the add-in cancels the request a little before this client gives up
+      const fullPath = path + (path.includes("?") ? "&" : "?") + `_timeout=${timeoutMs}` +
+        (target ? "&controller=" + encodeURIComponent(target) : "");
       const res = await fetch(`${bridgeUrl()}${fullPath}`, {
         method,
         headers: body ? { "Content-Type": "application/json" } : {},
@@ -68,7 +82,7 @@ export async function bridge<T = any>(
       if (e instanceof BridgeError) throw e; // don't retry bridge errors
       if (e.name === "AbortError") {
         throw new Error(
-          `Request to ClaudeBridge timed out after ${timeoutMs}ms. The RobotStudio UI thread may be busy.`
+          `Request to ClaudeBridge timed out after ${timeoutMs}ms. ` + (await blockingDialogs())
         );
       }
       if (e.cause?.code === "ECONNREFUSED" || e.message?.includes("ECONNREFUSED")) {
