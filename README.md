@@ -120,7 +120,7 @@ curl http://localhost:58080/ping
 - **Diagnostics & Config:** `rs_get_execution_errors`, `rs_read_config`, `rs_write_config`
 - **Controller Backup:** `rs_backup_controller`, `rs_restore_controller` (virtual controllers of the station, backup folder on the PC; restore asks for `confirm: true` and restarts the controller)
 - **Physics & Mechanisms:** `rs_get_physics`, `rs_set_physics`, `rs_physics_settings`, `rs_create_mechanism`, `rs_mechanism_joints`
-- **Work Objects:** `rs_create_workobject`, `rs_delete_workobjects`
+- **Work Objects:** `rs_create_workobject`, `rs_delete_workobjects`
 - **Reachability:** `rs_check_reach`, `rs_scan_reach` (see below)
 
 ### RWS Tools (`rws_*`) — 32 tools
@@ -130,6 +130,18 @@ curl http://localhost:58080/ping
 - **Variables & I/O:** `rws_read_variable`, `rws_write_variable`, `rws_get_position`, `rws_get_io_signals`, `rws_read_io`, `rws_write_io`, `rws_create_signals`
 - **Filesystem & Logs:** `rws_list_files`, `rws_read_file`, `rws_write_file`, `rws_event_log`
 - **Mastership:** `rws_request_mastership`, `rws_release_mastership`
+
+---
+
+## 📏 Systemex RAPID standard
+
+The naming and layout rules for RAPID written by Systemex are in [docs/STANDARD_RAPID.md](docs/STANDARD_RAPID.md) (French). The server makes the Claude session apply them:
+
+- **Server instructions:** a short summary of the rules is sent at connection; Claude Code adds it to the session context.
+- **Resource `rapid-standard://systemex`:** the full document, to read before writing or renaming RAPID.
+- **`rs_validate_rapid`:** besides block balance, returns a `naming` list of warnings (routine, data and constant prefixes, `g_`, underscores, 32-character names, 80-character strings). They do not change `valid`. Names imposed from outside RAPID (FlexPendant apps, `SYS.cfg` event routines, third-party modules) may be reported and can be ignored.
+
+Set `ABB_RAPID_STANDARD=off` in the MCP client configuration to disable all three (default: `systemex`).
 
 ---
 
