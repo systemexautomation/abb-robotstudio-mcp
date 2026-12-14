@@ -23,6 +23,7 @@ import {
   rwsControllerState, rwsExecutionState, rwsProgramPointer, rwsRecentEvents, rwsIsLocal,
 } from "./rws-client.js";
 import { validateRapidCode } from "./rapid-validator.js";
+import { STANDARD_ENABLED, STANDARD_INSTRUCTIONS, STANDARD_URI, readStandardDocument, checkRapidNaming } from "./rapid-standard.js";
 import { parseToolData, parseWobjData } from "./reach.js";
 import { checkSimulationSafety, checkExecutionSafety } from "./safety-guard.js";
 
@@ -114,7 +115,16 @@ function setSymbolValue(task: string, module: string, variable: string, value: s
 const server = new McpServer({
   name: "abb-robotstudio",
   version: "3.0.0",
-});
+}, STANDARD_ENABLED ? { instructions: STANDARD_INSTRUCTIONS } : undefined);
+
+// ── Systemex RAPID standard (docs/STANDARD_RAPID.md), off with ABB_RAPID_STANDARD=off ──
+if (STANDARD_ENABLED) {
+  server.registerResource("rapid-standard", STANDARD_URI, {
+    title: "Systemex RAPID programming standard",
+    description: "Naming and layout rules for RAPID code (French). Read before writing or renaming RAPID.",
+    mimeType: "text/markdown",
+  }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: readStandardDocument() }] }));
+}
 
 // ── Several controllers (one per robot), several RobotStudio instances ──
 // Every rs_* and rws_* tool gets an optional `controller` (the controller's name in the station)
@@ -1015,10 +1025,15 @@ server.tool("rs_write_io_signal", "Set individual IO signal value via SDK",
 
 // ── NEW: RAPID Validation ────────────────────────────────────
 
-server.tool("rs_validate_rapid", "Validate RAPID source code syntax (block balance: IF/ENDIF, PROC/ENDPROC, etc.)",
-  { code: z.string().describe("Full RAPID source code to validate") },
-  async ({ code }) => { try {
-    return ok(validateRapidCode(code));
+server.tool("rs_validate_rapid", "Validate RAPID source code syntax (block balance: IF/ENDIF, PROC/ENDPROC, etc.). Unless ABB_RAPID_STANDARD=off, also returns 'naming': warnings against the Systemex RAPID standard (resource rapid-standard://systemex); they do not change 'valid'. Names imposed from outside RAPID (FlexPendant apps, SYS.cfg event routines, third-party modules) may be reported and can be ignored.",
+  {
+    code: z.string().describe("Full RAPID source code to validate"),
+    naming: z.boolean().optional().describe("Check names against the Systemex RAPID standard (default true unless ABB_RAPID_STANDARD=off)"),
+  },
+  async ({ code, naming }) => { try {
+    const result = validateRapidCode(code);
+    if (STANDARD_ENABLED && naming !== false) return ok({ ...result, naming: checkRapidNaming(code) });
+    return ok(result);
   } catch (e: any) { return err(e); } }
 );
 
