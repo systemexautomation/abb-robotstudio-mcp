@@ -121,7 +121,8 @@ Commentaires en anglais. En-têtes obligatoires, de module et de routine :
 
 ## 8. Vérification par le serveur MCP
 
-- `rs_validate_rapid` renvoie, à côté de l'équilibre des blocs, une liste `naming` d'avertissements : préfixes de routine, de donnée et de constante, `g_`, tiret bas, longueur des noms (32) et des chaînes (80). Ces avertissements ne rendent pas le code invalide (`valid` reste celui de la syntaxe).
+- `rs_validate_rapid` renvoie, à côté de l'équilibre des blocs, une liste `naming` d'avertissements : préfixes de routine, de donnée et de constante, `g_`, tiret bas, longueur des noms (32) et des chaînes (80), en-têtes de module (`Module`, `Description`) et de routine (`Description`, plus `Parameters` s'il y a des paramètres et `Return` pour une FUNC).
+- `checkEioSignals` (code du serveur, utilisé aussi par Jalon) vérifie le préfixe des signaux de `EIO.cfg` selon leur type (`-SignalType`). Ces avertissements ne rendent pas le code invalide (`valid` reste celui de la syntaxe).
 - Le validateur ne connaît pas les noms imposés par l'extérieur (section 0) ni les modules tiers : ces avertissements-là sont à ignorer.
 - Variable d'environnement `ABB_RAPID_STANDARD` : `systemex` (par défaut) ou `off` (ni instructions, ni ressource, ni avertissements de nommage).
 

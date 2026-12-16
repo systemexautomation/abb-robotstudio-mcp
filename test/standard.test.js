@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { checkRapidNaming, readStandardDocument, STANDARD_INSTRUCTIONS, STANDARD_RULES } from "../dist/rapid-standard.js";
+import { checkEioSignals, checkRapidNaming, readStandardDocument, STANDARD_INSTRUCTIONS, STANDARD_RULES } from "../dist/rapid-standard.js";
 
 const rules = (code) => checkRapidNaming(code).map((w) => `${w.rule}:${w.name}`);
 
@@ -14,8 +14,14 @@ for (const c of shared.cases) {
   });
 }
 
+for (const c of shared.eio_cases) {
+  test(`shared EIO case: ${c.name}`, () => {
+    assert.deepEqual(checkEioSignals(c.cfg).map((w) => `${w.rule}:${w.name}`), c.expected);
+  });
+}
+
 test("every rule of the shared cases is declared in rapid-standard.json", () => {
-  const used = new Set(shared.cases.flatMap((c) => c.expected.map((x) => x.slice(0, x.indexOf(":")))));
+  const used = new Set([...shared.cases, ...shared.eio_cases].flatMap((c) => c.expected.map((x) => x.slice(0, x.indexOf(":")))));
   for (const r of used) assert.ok(STANDARD_RULES.rules.includes(r), r);
 });
 

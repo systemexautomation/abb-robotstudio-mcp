@@ -139,7 +139,7 @@ The naming and layout rules for RAPID written by Systemex are in [docs/STANDARD_
 
 - **Server instructions:** a short summary of the rules is sent at connection; Claude Code adds it to the session context.
 - **Resource `rapid-standard://systemex`:** the full document, to read before writing or renaming RAPID.
-- **`rs_validate_rapid`:** besides block balance, returns a `naming` list of warnings (routine, data and constant prefixes, `g_`, underscores, 32-character names, 80-character strings). They do not change `valid`. Names imposed from outside RAPID (FlexPendant apps, `SYS.cfg` event routines, third-party modules) may be reported and can be ignored.
+- **`rs_validate_rapid`:** besides block balance, returns a `naming` list of warnings (routine, data and constant prefixes, `g_`, underscores, 32-character names, 80-character strings, module and routine headers). They do not change `valid`. Names imposed from outside RAPID (FlexPendant apps, `SYS.cfg` event routines, third-party modules) may be reported and can be ignored.
 
 - **Shared rules file:** the values of the rules (prefixes, patterns, limits) are in [docs/rapid-standard.json](docs/rapid-standard.json), read by this server and by Jalon (git-plc). Shared test cases: [docs/rapid-standard-cases.json](docs/rapid-standard-cases.json). When the standard changes, update the document and the JSON in the same PR and bump `version`.
 

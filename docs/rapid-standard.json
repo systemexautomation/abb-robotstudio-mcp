@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0",
+  "version": "1.1",
   "name": "Systemex",
   "document": "docs/STANDARD_RAPID.md",
   "limits": {
@@ -11,7 +11,11 @@
     "prefix": "sxl"
   },
   "routines": {
-    "prefixes": { "PROC": "pr", "FUNC": "fc", "TRAP": "tr" },
+    "prefixes": {
+      "PROC": "pr",
+      "FUNC": "fc",
+      "TRAP": "tr"
+    },
     "entry": "main",
     "command": "^C[0-9][0-9]_[A-Z]"
   },
@@ -43,8 +47,26 @@
     },
     "zone_pattern": "^z([0-9]+|[A-Z][A-Za-z0-9]*)$"
   },
+  "headers": {
+    "module": [
+      "Module",
+      "Description"
+    ],
+    "routine": [
+      "Description"
+    ],
+    "parameters": "Parameters",
+    "return": "Return"
+  },
   "signals": {
-    "prefixes": { "di": "DI", "do": "DO", "gi": "GI", "go": "GO", "ai": "AI", "ao": "AO" }
+    "prefixes": {
+      "di": "DI",
+      "do": "DO",
+      "gi": "GI",
+      "go": "GO",
+      "ai": "AI",
+      "ao": "AO"
+    }
   },
   "rules": [
     "module",
@@ -55,6 +77,9 @@
     "motion-const",
     "const-case",
     "length",
-    "string-length"
+    "string-length",
+    "module-header",
+    "routine-header",
+    "signal-prefix"
   ]
 }

@@ -52,6 +52,7 @@ export interface StandardRules {
   routines: { prefixes: Record<string, string>; entry: string; command: string };
   data: { module_prefix: string; type_prefixes: Record<string, string> };
   constants: { pattern: string; motion_prefixes: Record<string, string>; zone_pattern: string };
+  headers: { module: string[]; routine: string[]; parameters: string; return: string };
   signals: { prefixes: Record<string, string> };
   rules: string[];
 }
@@ -86,6 +87,40 @@ const CONST_CASE = new RegExp(R.constants.pattern);
 const ZONE = new RegExp(R.constants.zone_pattern);
 const MAX_NAME = R.limits.name;
 const MAX_STRING = R.limits.string;
+
+const fieldRe = (f: string) => new RegExp("\\b" + f + "\\s*:", "i");
+const isComment = (line: string) => line.trim().startsWith("!");
+
+/** Header fields missing from the module header (comment lines right after MODULE). */
+function missingModuleHeader(lines: string[], i: number): string[] {
+  let text = "";
+  for (let j = i + 1; j < lines.length && (isComment(lines[j]) || !lines[j].trim()); j++) text += " " + lines[j];
+  return R.headers.module.filter((f) => !fieldRe(f).test(text));
+}
+
+/** Header fields missing from the routine header (comment lines right above the routine). */
+function missingRoutineHeader(lines: string[], i: number, kind: string, hasParams: boolean): string[] {
+  let text = "";
+  let k = i - 1;
+  while (k >= 0 && !lines[k].trim()) k--;
+  for (; k >= 0 && isComment(lines[k]); k--) text = lines[k] + " " + text;
+  const fields = [...R.headers.routine];
+  if (hasParams) fields.push(R.headers.parameters);
+  if (kind === "FUNC") fields.push(R.headers.return);
+  return fields.filter((f) => !fieldRe(f).test(text));
+}
+
+/** Parameters between the parentheses of a routine declaration (may span several lines). */
+function routineHasParams(lines: string[], i: number): boolean {
+  let text = "";
+  for (let j = i; j < lines.length && j < i + 30; j++) {
+    text += " " + cleanLine(lines[j]).code;
+    if (text.includes(")")) break;
+  }
+  const open = text.indexOf("(");
+  const close = text.indexOf(")");
+  return open >= 0 && close > open && text.slice(open + 1, close).trim() !== "";
+}
 
 /** Removes comments and replaces string contents with spaces (keeps columns); returns string literals too. */
 function cleanLine(line: string): { code: string; strings: string[] } {
@@ -198,6 +233,8 @@ export function checkRapidNaming(code: string): NamingWarning[] {
       checkLength(m[1], lineNum);
       const mp = R.modules.prefix;
       if (!hasPrefix(m[1], mp)) out.push({ line: lineNum, name: m[1], rule: "module", message: `module '${m[1]}': ${mp} + PascalCase for a Systemex module (third-party modules keep their name)` });
+      const missing = missingModuleHeader(lines, i);
+      if (missing.length) out.push({ line: lineNum, name: m[1], rule: "module-header", message: `module '${m[1]}': header without ${missing.join(", ")} (module header required)` });
       continue;
     }
     if ((m = /^\s*(?:LOCAL\s+)?RECORD\s+(\w+)/i.exec(c))) { inRecord = true; continue; }
@@ -211,6 +248,8 @@ export function checkRapidNaming(code: string): NamingWarning[] {
       if (name !== R.routines.entry && !isCommand && !hasPrefix(name, prefix)) {
         out.push({ line: lineNum, name, rule: "routine-prefix", message: `${kind} '${name}' should be ${prefix} + PascalCase (or Cnn_Name for a command, ${R.routines.entry} for the entry point)` });
       }
+      const missing = missingRoutineHeader(lines, i, kind, kind !== "TRAP" && routineHasParams(lines, i));
+      if (missing.length) out.push({ line: lineNum, name, rule: "routine-header", message: `${kind} '${name}': header without ${missing.join(", ")} (routine header required)` });
       if (kind !== "TRAP") {
         if (c.includes("(") && !c.includes(")")) header = { text: c, line: lineNum };
         else checkParams(c, lineNum);
@@ -225,6 +264,38 @@ export function checkRapidNaming(code: string): NamingWarning[] {
       checkLength(name, lineNum);
       if (kind === "CONST") checkConst(name, type, lineNum, out);
       else checkData(name, type, !inRoutine, lineNum, out);
+    }
+  }
+  return out;
+}
+
+/**
+ * Signal names of an EIO.cfg file (topic EIO_SIGNAL): di/do/gi/go/ai/ao + PascalCase, by signal type.
+ * A signal exchanged with a PLC keeps the name agreed with the PLC programmer (ignore the warning).
+ */
+export function checkEioSignals(cfg: string): NamingWarning[] {
+  const out: NamingWarning[] = [];
+  const byType: Record<string, string> = {};
+  for (const [prefix, type] of Object.entries(R.signals.prefixes)) byType[type.toUpperCase()] = prefix;
+  const lines = cfg.split(/\r?\n/);
+  let topic = "";
+  for (let i = 0; i < lines.length; i++) {
+    const start = i + 1;
+    let text = lines[i];
+    while (text.trimEnd().endsWith("\\") && i + 1 < lines.length) {
+      text = text.trimEnd().slice(0, -1) + " " + lines[++i];
+    }
+    const t = text.trim();
+    if (!t || t.startsWith("#")) continue;
+    const topicMatch = /^([A-Za-z0-9_]+):\s*$/.exec(t);
+    if (topicMatch) { topic = topicMatch[1].toUpperCase(); continue; }
+    if (topic !== "EIO_SIGNAL" || !t.startsWith("-Name")) continue;
+    const name = /-Name\s+"([^"]*)"/.exec(t);
+    const type = /-SignalType\s+"([^"]*)"/.exec(t);
+    if (!name || !type) continue;
+    const prefix = byType[type[1].toUpperCase()];
+    if (prefix && !hasPrefix(name[1], prefix)) {
+      out.push({ line: start, name: name[1], rule: "signal-prefix", message: `signal '${name[1]}' (${type[1]}) should be ${prefix} + PascalCase (a signal agreed with the PLC programmer keeps its name)` });
     }
   }
   return out;
