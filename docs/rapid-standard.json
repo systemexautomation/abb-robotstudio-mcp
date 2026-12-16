@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "version": "1.0",
+  "name": "Systemex",
+  "document": "docs/STANDARD_RAPID.md",
+  "limits": {
+    "name": 32,
+    "string": 80
+  },
+  "modules": {
+    "prefix": "sxl"
+  },
+  "routines": {
+    "prefixes": { "PROC": "pr", "FUNC": "fc", "TRAP": "tr" },
+    "entry": "main",
+    "command": "^C[0-9][0-9]_[A-Z]"
+  },
+  "data": {
+    "module_prefix": "g_",
+    "type_prefixes": {
+      "bool": "b",
+      "num": "n",
+      "dnum": "n",
+      "string": "str",
+      "clock": "clk",
+      "robtarget": "rt",
+      "jointtarget": "jt",
+      "wobjdata": "wo",
+      "tooldata": "t",
+      "speeddata": "v",
+      "intnum": "int"
+    }
+  },
+  "constants": {
+    "pattern": "^[A-Z][A-Z0-9_]*$",
+    "motion_prefixes": {
+      "robtarget": "rt",
+      "jointtarget": "jt",
+      "speeddata": "v",
+      "zonedata": "z",
+      "tooldata": "t",
+      "wobjdata": "wo"
+    },
+    "zone_pattern": "^z([0-9]+|[A-Z][A-Za-z0-9]*)$"
+  },
+  "signals": {
+    "prefixes": { "di": "DI", "do": "DO", "gi": "GI", "go": "GO", "ai": "AI", "ao": "AO" }
+  },
+  "rules": [
+    "module",
+    "routine-prefix",
+    "type-prefix",
+    "g_",
+    "underscore",
+    "motion-const",
+    "const-case",
+    "length",
+    "string-length"
+  ]
+}

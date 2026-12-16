@@ -4,6 +4,8 @@
  * - STANDARD_ENABLED: ABB_RAPID_STANDARD=systemex (default) or off.
  * - STANDARD_INSTRUCTIONS: short summary sent as the MCP server instructions.
  * - readStandardDocument(): full text of docs/STANDARD_RAPID.md (MCP resource).
+ * - STANDARD_RULES: docs/rapid-standard.json, the rules shared with Jalon (git-plc): prefixes,
+ *   patterns, limits. Shared test cases: docs/rapid-standard-cases.json.
  * - checkRapidNaming(code): naming warnings (used by rs_validate_rapid).
  */
 
@@ -29,13 +31,44 @@ Summary:
 - Names read or called from outside RAPID (FlexPendant app, RWS client, SYS.cfg event routines, untouched third-party modules, names built in strings) keep their name unless the outside is changed too. Renaming existing code must not change behaviour.
 rs_validate_rapid reports naming warnings in its "naming" list.`;
 
-export function readStandardDocument(): string {
+function readDoc(file: string): string | null {
   const here = dirname(fileURLToPath(import.meta.url));
-  for (const p of [join(here, "..", "docs", "STANDARD_RAPID.md"), join(here, "docs", "STANDARD_RAPID.md")]) {
+  for (const p of [join(here, "..", "docs", file), join(here, "docs", file)]) {
     try { return readFileSync(p, "utf8"); } catch { /* try next */ }
   }
-  return STANDARD_INSTRUCTIONS;
+  return null;
 }
+
+export function readStandardDocument(): string {
+  return readDoc("STANDARD_RAPID.md") ?? STANDARD_INSTRUCTIONS;
+}
+
+/** Rules of docs/rapid-standard.json (schema 1). Values only: the checks themselves are in this file. */
+export interface StandardRules {
+  schema: number;
+  version: string;
+  limits: { name: number; string: number };
+  modules: { prefix: string };
+  routines: { prefixes: Record<string, string>; entry: string; command: string };
+  data: { module_prefix: string; type_prefixes: Record<string, string> };
+  constants: { pattern: string; motion_prefixes: Record<string, string>; zone_pattern: string };
+  signals: { prefixes: Record<string, string> };
+  rules: string[];
+}
+
+export const SUPPORTED_SCHEMA = 1;
+
+function loadRules(): StandardRules {
+  const text = readDoc("rapid-standard.json");
+  if (text === null) throw new Error("docs/rapid-standard.json not found (Systemex RAPID standard)");
+  const rules = JSON.parse(text) as StandardRules;
+  if (rules.schema !== SUPPORTED_SCHEMA) {
+    throw new Error(`docs/rapid-standard.json: schema ${rules.schema}, this server reads schema ${SUPPORTED_SCHEMA}`);
+  }
+  return rules;
+}
+
+export const STANDARD_RULES: StandardRules = loadRules();
 
 export interface NamingWarning {
   line: number;
@@ -44,14 +77,15 @@ export interface NamingWarning {
   message: string;
 }
 
-const TYPE_PREFIX: Record<string, string> = {
-  bool: "b", num: "n", dnum: "n", string: "str", clock: "clk",
-  robtarget: "rt", jointtarget: "jt", wobjdata: "wo", tooldata: "t",
-  speeddata: "v", intnum: "int",
-};
-const MOTION_CONST_PREFIX: Record<string, string> = {
-  robtarget: "rt", jointtarget: "jt", speeddata: "v", zonedata: "z", tooldata: "t", wobjdata: "wo",
-};
+const R = STANDARD_RULES;
+const TYPE_PREFIX = R.data.type_prefixes;
+const MOTION_CONST_PREFIX = R.constants.motion_prefixes;
+const G = R.data.module_prefix;
+const COMMAND = new RegExp(R.routines.command);
+const CONST_CASE = new RegExp(R.constants.pattern);
+const ZONE = new RegExp(R.constants.zone_pattern);
+const MAX_NAME = R.limits.name;
+const MAX_STRING = R.limits.string;
 
 /** Removes comments and replaces string contents with spaces (keeps columns); returns string literals too. */
 function cleanLine(line: string): { code: string; strings: string[] } {
@@ -84,20 +118,20 @@ function checkData(name: string, type: string, isModule: boolean, line: number, 
   const t = type.toLowerCase();
   const prefix = TYPE_PREFIX[t];
   if (isModule) {
-    if (!name.startsWith("g_")) {
-      out.push({ line, name, rule: "g_", message: `module data '${name}' (${type}) should start with g_ (g_${prefix ?? ""}...)` });
+    if (!name.startsWith(G)) {
+      out.push({ line, name, rule: "g_", message: `module data '${name}' (${type}) should start with ${G} (${G}${prefix ?? ""}...)` });
       return;
     }
-    const rest = name.slice(2);
+    const rest = name.slice(G.length);
     if (prefix ? !hasPrefix(rest, prefix) : !/^[A-Z]/.test(rest)) {
       out.push({ line, name, rule: "type-prefix", message: prefix
-        ? `module data '${name}' (${type}) should be g_${prefix} + PascalCase`
-        : `module data '${name}' (${type}, no type prefix) should be g_ + PascalCase` });
+        ? `module data '${name}' (${type}) should be ${G}${prefix} + PascalCase`
+        : `module data '${name}' (${type}, no type prefix) should be ${G} + PascalCase` });
     }
-    if (rest.includes("_")) out.push({ line, name, rule: "underscore", message: `data '${name}': no underscore other than g_` });
+    if (rest.includes("_")) out.push({ line, name, rule: "underscore", message: `data '${name}': no underscore other than ${G}` });
   } else {
-    if (name.startsWith("g_")) {
-      out.push({ line, name, rule: "g_", message: `'${name}' is declared in a routine: no g_` });
+    if (name.startsWith(G)) {
+      out.push({ line, name, rule: "g_", message: `'${name}' is declared in a routine: no ${G}` });
       return;
     }
     if (prefix && !hasPrefix(name, prefix)) {
@@ -110,9 +144,9 @@ function checkData(name: string, type: string, isModule: boolean, line: number, 
 function checkConst(name: string, type: string, line: number, out: NamingWarning[]) {
   const motion = MOTION_CONST_PREFIX[type.toLowerCase()];
   if (motion) {
-    const ok = motion === "z" ? /^z([0-9]+|[A-Z][A-Za-z0-9]*)$/.test(name) : hasPrefix(name, motion) && !name.includes("_");
-    if (!ok) out.push({ line, name, rule: "motion-const", message: `motion constant '${name}' (${type}) should be ${motion} + PascalCase, without g_` });
-  } else if (!/^[A-Z][A-Z0-9_]*$/.test(name)) {
+    const ok = type.toLowerCase() === "zonedata" ? ZONE.test(name) : hasPrefix(name, motion) && !name.includes("_");
+    if (!ok) out.push({ line, name, rule: "motion-const", message: `motion constant '${name}' (${type}) should be ${motion} + PascalCase, without ${G}` });
+  } else if (!CONST_CASE.test(name)) {
     out.push({ line, name, rule: "const-case", message: `constant '${name}' should be UPPER_CASE` });
   }
 }
@@ -129,7 +163,7 @@ export function checkRapidNaming(code: string): NamingWarning[] {
   let header: { text: string; line: number } | null = null;
 
   const checkLength = (name: string, line: number) => {
-    if (name.length > 32) out.push({ line, name, rule: "length", message: `'${name}' has ${name.length} characters (max 32)` });
+    if (name.length > MAX_NAME) out.push({ line, name, rule: "length", message: `'${name}' has ${name.length} characters (max ${MAX_NAME})` });
   };
 
   const checkParams = (text: string, line: number) => {
@@ -148,7 +182,7 @@ export function checkRapidNaming(code: string): NamingWarning[] {
     const lineNum = i + 1;
     const { code: c, strings } = cleanLine(lines[i]);
     for (const s of strings) {
-      if (s.length > 80) out.push({ line: lineNum, name: s.slice(0, 20) + "...", rule: "string-length", message: `string literal of ${s.length} characters (max 80)` });
+      if (s.length > MAX_STRING) out.push({ line: lineNum, name: s.slice(0, 20) + "...", rule: "string-length", message: `string literal of ${s.length} characters (max ${MAX_STRING})` });
     }
 
     if (header) {
@@ -162,7 +196,8 @@ export function checkRapidNaming(code: string): NamingWarning[] {
 
     if ((m = /^\s*MODULE\s+(\w+)/i.exec(c))) {
       checkLength(m[1], lineNum);
-      if (!hasPrefix(m[1], "sxl")) out.push({ line: lineNum, name: m[1], rule: "module", message: `module '${m[1]}': sxl + PascalCase for a Systemex module (third-party modules keep their name)` });
+      const mp = R.modules.prefix;
+      if (!hasPrefix(m[1], mp)) out.push({ line: lineNum, name: m[1], rule: "module", message: `module '${m[1]}': ${mp} + PascalCase for a Systemex module (third-party modules keep their name)` });
       continue;
     }
     if ((m = /^\s*(?:LOCAL\s+)?RECORD\s+(\w+)/i.exec(c))) { inRecord = true; continue; }
@@ -171,10 +206,10 @@ export function checkRapidNaming(code: string): NamingWarning[] {
       const name = m[2];
       inRoutine = true;
       checkLength(name, lineNum);
-      const prefix = kind === "PROC" ? "pr" : kind === "FUNC" ? "fc" : "tr";
-      const isCommand = /^C\d\d_[A-Z]/.test(name);
-      if (name !== "main" && !isCommand && !hasPrefix(name, prefix)) {
-        out.push({ line: lineNum, name, rule: "routine-prefix", message: `${kind} '${name}' should be ${prefix} + PascalCase (or Cnn_Name for a command, main for the entry point)` });
+      const prefix = R.routines.prefixes[kind];
+      const isCommand = COMMAND.test(name);
+      if (name !== R.routines.entry && !isCommand && !hasPrefix(name, prefix)) {
+        out.push({ line: lineNum, name, rule: "routine-prefix", message: `${kind} '${name}' should be ${prefix} + PascalCase (or Cnn_Name for a command, ${R.routines.entry} for the entry point)` });
       }
       if (kind !== "TRAP") {
         if (c.includes("(") && !c.includes(")")) header = { text: c, line: lineNum };

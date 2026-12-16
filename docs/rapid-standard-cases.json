@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "name": "code that follows the standard gives no warning",
+      "code": "\nMODULE sxlMain\n    CONST robtarget rtHome:=[[0,0,0],[1,0,0,0],[0,0,0,0],[9E9,9E9,9E9,9E9,9E9,9E9]];\n    CONST speeddata vPusher:=[200,500,5000,1000];\n    CONST zonedata z500:=[FALSE,500,600,600,60,600,60];\n    CONST num ALM070_PICK:=70;\n    PERS num g_nTakenSeq:=0;\n    PERS boxdata g_Box:=[0,0,0];\n    VAR wzstationary g_WzAtHome;\n    RECORD boxdata\n        num Length;\n        num width_mm;\n    ENDRECORD\n    PROC main()\n        prWriteToLog \"start\";\n    ENDPROC\n    LOCAL PROC prWriteToLog(string strText)\n        VAR num nStation;\n        VAR bool bTimeOut;\n    ENDPROC\n    FUNC num fcWaitBox(num nStation,\n                       \\switch Wait)\n        RETURN nStation;\n    ENDFUNC\n    PROC C91_GoHome()\n    ENDPROC\n    TRAP trCollision\n    ENDTRAP\nENDMODULE",
+      "expected": []
+    },
+    {
+      "name": "legacy names are reported",
+      "code": "\nMODULE Settings\n    CONST robtarget pHome:=[[0,0,0],[1,0,0,0],[0,0,0,0],[9E9,9E9,9E9,9E9,9E9,9E9]];\n    CONST num MaxStack:=3;\n    PERS num TakenSeq:=0;\n    PERS num g_numEcho:=0;\n    PERS string g_strRecipe_Name:=\"\";\n    PROC PickFeeder(num s)\n        VAR num g_nLocal;\n        VAR bool TimeOut;\n    ENDPROC\n    FUNC num WaitBox()\n        RETURN 0;\n    ENDFUNC\n    TRAP trpIOUpdate\n    ENDTRAP\nENDMODULE",
+      "expected": [
+        "module:Settings",
+        "motion-const:pHome",
+        "const-case:MaxStack",
+        "g_:TakenSeq",
+        "type-prefix:g_numEcho",
+        "underscore:g_strRecipe_Name",
+        "routine-prefix:PickFeeder",
+        "type-prefix:s",
+        "g_:g_nLocal",
+        "type-prefix:TimeOut",
+        "routine-prefix:WaitBox",
+        "routine-prefix:trpIOUpdate"
+      ]
+    },
+    {
+      "name": "names over 32 characters and strings over 80 characters are reported",
+      "code": "MODULE sxlTest\n    PROC prThisRoutineNameIsMuchTooLongForRapid()\n        TPWrite \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\";\n    ENDPROC\nENDMODULE",
+      "expected": [
+        "length:prThisRoutineNameIsMuchTooLongForRapid",
+        "string-length:xxxxxxxxxxxxxxxxxxxx..."
+      ]
+    },
+    {
+      "name": "comments and string contents are ignored",
+      "code": "MODULE sxlTest\n    ! PERS num BadName:=0;\n    PROC prTest()\n        TPWrite \"VAR num BadName;\";\n    ENDPROC\nENDMODULE",
+      "expected": []
+    },
+    {
+      "name": "task data, LOCAL data and motion constants without g_",
+      "code": "MODULE sxlCell\n    TASK PERS tooldata g_tGripper:=[TRUE,[[0,0,0],[1,0,0,0]],[1,[0,0,1],[1,0,0,0],0,0,0]];\n    LOCAL VAR clock g_clkCycle;\n    CONST tooldata tGripper2:=[TRUE,[[0,0,0],[1,0,0,0]],[1,[0,0,1],[1,0,0,0],0,0,0]];\n    CONST zonedata zFine2:=[FALSE,1,1,1,0.1,1,0.1];\n    CONST wobjdata g_woTable:=[FALSE,TRUE,\"\",[[0,0,0],[1,0,0,0]],[[0,0,0],[1,0,0,0]]];\n    VAR intnum g_intStop;\n    VAR intnum g_Stop;\nENDMODULE",
+      "expected": [
+        "motion-const:g_woTable",
+        "type-prefix:g_Stop"
+      ]
+    }
+  ]
+}
