@@ -121,6 +121,14 @@ Commentaires en anglais. En-têtes obligatoires, de module et de routine :
 
 ## 8. Vérification par le serveur MCP
 
-- `rs_validate_rapid` renvoie, à côté de l'équilibre des blocs, une liste `naming` d'avertissements : préfixes de routine, de donnée et de constante, `g_`, tiret bas, longueur des noms (32) et des chaînes (80). Ces avertissements ne rendent pas le code invalide (`valid` reste celui de la syntaxe).
+- `rs_validate_rapid` renvoie, à côté de l'équilibre des blocs, une liste `naming` d'avertissements : préfixes de routine, de donnée et de constante, `g_`, tiret bas, longueur des noms (32) et des chaînes (80), en-têtes de module (`Module`, `Description`) et de routine (`Description`, plus `Parameters` s'il y a des paramètres et `Return` pour une FUNC).
+- `checkEioSignals` (code du serveur, utilisé aussi par Jalon) vérifie le préfixe des signaux de `EIO.cfg` selon leur type (`-SignalType`). Ces avertissements ne rendent pas le code invalide (`valid` reste celui de la syntaxe).
 - Le validateur ne connaît pas les noms imposés par l'extérieur (section 0) ni les modules tiers : ces avertissements-là sont à ignorer.
 - Variable d'environnement `ABB_RAPID_STANDARD` : `systemex` (par défaut) ou `off` (ni instructions, ni ressource, ni avertissements de nommage).
+
+## 9. Fichier de règles partagé avec Jalon
+
+- `docs/rapid-standard.json` porte les valeurs des règles : préfixes, formes des commandes et des constantes, longueurs maximales, préfixes des signaux. Le serveur MCP et Jalon (git-plc) le lisent tous les deux ; Jalon le récupère sur GitHub à l'ouverture.
+- `docs/rapid-standard-cases.json` : cas d'essai communs (code et écarts attendus). Les tests des deux outils les jouent, pour qu'ils signalent toujours les mêmes écarts.
+- **Modifier le standard** : changer ce document **et** `rapid-standard.json` dans la même PR, augmenter `version` (`1.0` → `1.1`), et ajouter un cas commun pour la règle changée.
+- Une valeur changée (préfixe, limite) suffit aux deux outils. Une règle de forme nouvelle demande de changer le code des deux outils ; `schema` n'augmente que si la forme du fichier change.
